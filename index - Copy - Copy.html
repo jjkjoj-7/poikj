@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR Scanner</title>
+<style>
+* { box-sizing: border-box; margin:0; padding:0; }
+body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background:#f4f6f8; color:#333; }
+#reader-container { 
+  position: relative; 
+  width: 100vw; 
+  height: 100vh; 
+  display: flex; 
+  justify-content: center; 
+  align-items: center; 
+  background:#eaeef2;
+}
+
+#reader { width: 90%; max-width:600px; border-radius:16px; overflow:hidden; box-shadow: 0 6px 18px rgba(0,0,0,0.15); }
+
+#result {
+  position: fixed;
+  bottom: 100px;
+  left:50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  width: 500px;
+}
+
+.card { background:#fff; padding:20px; border-radius:14px; box-shadow:0 6px 14px rgba(0,0,0,0.1); border-left:10px solid gray; margin-bottom:10px; }
+.card.green { border-color: #28a745; }
+.card.orange { border-color: #ff9800; }
+.card.red { border-color: #dc3545; }
+
+.row { margin-bottom:8px; }
+.label { font-weight:600; }
+.delay { margin-top:12px; color:#ff9800; font-weight:600; text-align:center; }
+
+button {
+  padding:14px 28px;
+  font-size:16px;
+  font-weight:600;
+  border:none;
+  border-radius:12px;
+  cursor:pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  transition: all 0.2s ease;
+}
+
+button:hover { transform: translateY(-2px); box-shadow:0 6px 14px rgba(0,0,0,0.2); }
+
+#startScan { 
+  background:#007bff; color:#fff; position: fixed; bottom:20px; left:50%; transform: translateX(-50%);
+}
+
+#stopScan { 
+  background:#dc3545; color:#fff; position: fixed; bottom:20px; left:50%; transform: translateX(-50%);
+  display:none;
+}
+
+.actions button { background:#007bff; color:#fff; border-radius:10px; padding:10px 16px; font-size:14px; }
+.actions button:hover { background:#0056b3; }
+
+</style>
+</head>
+<body>
+
+<div id="reader-container">
+  <div id="reader"></div>
+</div>
+
+<div id="result"></div>
+
+<button id="startScan">Start Scan</button>
+<button id="stopScan">Stop Scan</button>
+
+<audio id="beepSuccess" src="https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg"></audio>
+<audio id="beepError" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+<script>
+let html5QrcodeScanner = null;
+const reader = document.getElementById("reader");
+const resultDiv = document.getElementById("result");
+const beepSuccess = document.getElementById("beepSuccess");
+const beepError = document.getElementById("beepError");
+const startBtn = document.getElementById("startScan");
+const stopBtn = document.getElementById("stopScan");
+
+// ===== Start Scan =====
+startBtn.addEventListener("click", () => {
+  resultDiv.innerHTML = "";
+  if(html5QrcodeScanner) html5QrcodeScanner.clear();
+
+  startBtn.style.display = "none"; 
+  stopBtn.style.display = "inline-block"; 
+
+  html5QrcodeScanner = new Html5Qrcode("reader");
+  html5QrcodeScanner.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: 250 },
+    (decodedText) => {
+      try {
+        const d = JSON.parse(decodedText); 
+        beepSuccess.play();
+        if(navigator.vibrate) navigator.vibrate(200);
+        showReservationFromQR(d);
+        html5QrcodeScanner.stop();
+        stopBtn.style.display = "none";
+        startBtn.style.display = "inline-block"; 
+      } catch(e) {
+        beepError.play();
+        if(navigator.vibrate) navigator.vibrate([300,100,300]);
+        resultDiv.innerHTML = "<p style='color:red;text-align:center; font-weight:600;'>❌ Invalid QR</p>";
+      }
+    }
+  );
+});
+
+// ===== Stop Scan =====
+stopBtn.addEventListener("click", () => {
+  if(html5QrcodeScanner) html5QrcodeScanner.stop();
+  reader.innerHTML = "";
+  stopBtn.style.display = "none"; 
+  startBtn.style.display = "inline-block"; 
+});
+
+// ===== عرض البيانات =====
+function showReservationFromQR(d) {
+  const now = new Date();
+  const resTime = new Date(d.time || now);
+
+  let statusClass = "green";
+  let delayText = "";
+  if (now > resTime) {
+    const diffMin = Math.floor((now - resTime)/60000);
+    if(diffMin > 15) statusClass = "red";
+    else { statusClass = "orange"; delayText = `⏰ Late by ${diffMin} minutes`; }
+  }
+
+  resultDiv.innerHTML = `
+    <div class="card ${statusClass}">
+      <div class="row"><span class="label">First Name:</span> ${d.firstName}</div>
+      <div class="row"><span class="label">Last Name:</span> ${d.lastName}</div>
+      <div class="row"><span class="label">Phone:</span> ${d.phone}</div>
+      <div class="row"><span class="label">Email:</span> ${d.email || "-"}</div>
+      <div class="row"><span class="label">People:</span> ${d.people}</div>
+      <div class="row"><span class="label">Date:</span> ${d.time || "-"}</div>
+      <div class="row"><span class="label">Table:</span> ${d.table || "-"}</div>
+      <div class="row"><span class="label">Address:</span> ${d.address || "-"}</div>
+      ${delayText ? `<div class="delay">${delayText}</div>` : ""}
+      <div class="actions">
+        <button class="rescan" onclick="scanAgain()">🔄 Scan Again</button>
+      </div>
+    </div>
+  `;
+}
+
+// ===== Scan Again =====
+function scanAgain() {
+  reader.innerHTML = "";
+  resultDiv.innerHTML = "";
+  stopBtn.style.display = "none"; 
+  startBtn.style.display = "inline-block";
+  if(html5QrcodeScanner) html5QrcodeScanner.clear();
+}
+</script>
+
+</body>
+</html>
